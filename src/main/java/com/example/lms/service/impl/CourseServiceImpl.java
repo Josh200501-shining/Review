@@ -5,48 +5,19 @@ import com.example.lms.model.User;
 import com.example.lms.repository.CourseRepository;
 import com.example.lms.repository.UserRepository;
 import com.example.lms.service.CourseService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
 
 @Service
-@Transactional
 public class CourseServiceImpl implements CourseService {
 
-    private final CourseRepository courseRepository;
-    private final UserRepository userRepository;
+    @Autowired
+    private CourseRepository courseRepository;
 
-    public CourseServiceImpl(CourseRepository courseRepository,
-                             UserRepository userRepository) {
-        this.courseRepository = courseRepository;
-        this.userRepository = userRepository;
-    }
-
-    @Override
-    public Course createCourse(Course course) {
-        return courseRepository.save(course);
-    }
-
-    @Override
-    public List<Course> findCoursesForStudent(Long studentId) {
-        try {
-            return courseRepository.findByStudents_Id(studentId);
-        } catch (Exception ex) {
-            return Collections.emptyList();
-        }
-    }
-
-    @Override
-    public List<Course> findCoursesByInstructor(Long instructorId) {
-        try {
-            Optional<User> u = userRepository.findById(instructorId);
-            if (u.isPresent()) {
-                return courseRepository.findByInstructorEmail(u.get().getEmail());
-            }
-        } catch (Exception ignored) {}
-        return Collections.emptyList();
-    }
+    @Autowired
+    private UserRepository userRepository;
 
     @Override
     public List<Course> findAll() {
@@ -59,49 +30,67 @@ public class CourseServiceImpl implements CourseService {
     }
 
     @Override
+    public List<Course> findCoursesForStudent(User student) {
+        List<Course> allCourses = courseRepository.findAll();
+        List<Course> enrolled = new ArrayList<>();
+
+        for (Course c : allCourses) {
+            if (c.getStudents() != null && c.getStudents().contains(student)) {
+                enrolled.add(c);
+            }
+        }
+        return enrolled;
+    }
+
+    @Override
+    public List<Course> findCoursesByInstructor(User instructor) {
+        return courseRepository.findByInstructorEmail(instructor.getEmail());
+    }
+
+    @Override
+    public Course createCourse(Course course, User instructor) {
+        course.setInstructorEmail(instructor.getEmail());
+        return courseRepository.save(course);
+    }
+
+    @Override
     public boolean enrollStudent(Long courseId, Long studentId) {
-        Optional<Course> oc = courseRepository.findById(courseId);
-        Optional<User> ou = userRepository.findById(studentId);
-        if (oc.isEmpty() || ou.isEmpty()) return false;
+        Optional<Course> courseOpt = courseRepository.findById(courseId);
+        Optional<User> studentOpt = userRepository.findById(studentId);
 
-        Course course = oc.get();
-        User student = ou.get();
+        if (courseOpt.isPresent() && studentOpt.isPresent()) {
+            Course course = courseOpt.get();
+            User student = studentOpt.get();
 
-        Set<User> students = course.getStudents();
-        if (students == null) {
-            students = new HashSet<>();
-            course.setStudents(students);
+            // ✅ Use HashSet instead of ArrayList
+            if (course.getStudents() == null) {
+                course.setStudents(new HashSet<>());
+            }
+
+            if (!course.getStudents().contains(student)) {
+                course.getStudents().add(student);
+                courseRepository.save(course);
+                return true;
+            }
         }
-        boolean added = students.add(student);
-        if (added) {
-            courseRepository.save(course);
-        }
-        return added;
+        return false;
     }
 
     @Override
     public boolean unenrollStudent(Long courseId, Long studentId) {
-        Optional<Course> oc = courseRepository.findById(courseId);
-        Optional<User> ou = userRepository.findById(studentId);
-        if (oc.isEmpty() || ou.isEmpty()) return false;
+        Optional<Course> courseOpt = courseRepository.findById(courseId);
+        Optional<User> studentOpt = userRepository.findById(studentId);
 
-        Course course = oc.get();
-        User student = ou.get();
+        if (courseOpt.isPresent() && studentOpt.isPresent()) {
+            Course course = courseOpt.get();
+            User student = studentOpt.get();
 
-        Set<User> students = course.getStudents();
-        if (students == null) return false;
-        boolean removed = students.remove(student);
-        if (removed) {
-            courseRepository.save(course);
+            if (course.getStudents() != null && course.getStudents().contains(student)) {
+                course.getStudents().remove(student);
+                courseRepository.save(course);
+                return true;
+            }
         }
-        return removed;
-    }
-
-    @Override
-    public boolean isStudentEnrolled(Long courseId, Long studentId) {
-        Optional<Course> oc = courseRepository.findById(courseId);
-        if (oc.isEmpty()) return false;
-        Course course = oc.get();
-        return course.getStudents() != null && course.getStudents().stream().anyMatch(u -> Objects.equals(u.getId(), studentId));
+        return false;
     }
 }
